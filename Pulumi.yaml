@@ -1,0 +1,6 @@
+name: gitea-dash-docker
+runtime:
+  name: nodejs
+  options:
+    typescript: true
+description: Gitea CI Dashboard with Docker for macOS

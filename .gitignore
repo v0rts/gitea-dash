@@ -1,0 +1,8 @@
+node_modules/
+bin/
+data/
+Pulumi.*.yaml
+.pulumi/
+.env
+.env.*
+!.env.example

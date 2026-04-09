@@ -1,0 +1,11 @@
+.git
+node_modules
+bin
+data
+*.md
+Pulumi.*
+index.ts
+tsconfig.json
+package-lock.json
+.dockerignore
+.gitignore
