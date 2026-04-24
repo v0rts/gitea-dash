@@ -276,24 +276,39 @@ function giteaPost(apiPath, body) {
 // Cached repo list with metadata — refreshed every 5 min
 let _repoCache = null;
 let _repoCacheTime = 0;
-const REPO_CACHE_TTL = 5 * 60 * 1000;
+const REPO_CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours
 
 async function discoverAllOwners() {
-  // Get the authenticated user
   const userRes = await giteaFetch('/user');
   const username = userRes.body?.login;
   const owners = new Set();
   if (username) owners.add(username);
 
-  // Get all orgs visible to this token
-  const orgsRes = await giteaFetch('/user/orgs?limit=50');
-  if (Array.isArray(orgsRes.body)) {
-    orgsRes.body.forEach(org => owners.add(org.username || org.name));
+  // Paginate orgs
+  for (let page = 1; ; page++) {
+    const orgsRes = await giteaFetch(`/user/orgs?limit=50&page=${page}`);
+    const orgs = Array.isArray(orgsRes.body) ? orgsRes.body : [];
+    orgs.forEach(org => owners.add(org.username || org.name));
+    if (orgs.length < 50) break;
   }
 
-  // Also include env-configured owners as fallback
   GITEA_OWNERS.forEach(o => owners.add(o));
   return [...owners];
+}
+
+async function fetchAllReposForOwner(owner) {
+  // Try org endpoint first, then user endpoint — both paginated
+  for (const endpoint of [`/orgs/${owner}/repos`, `/users/${owner}/repos`]) {
+    const allRepos = [];
+    for (let page = 1; ; page++) {
+      const r = await giteaFetch(`${endpoint}?limit=50&page=${page}`);
+      const repos = Array.isArray(r.body) ? r.body : [];
+      allRepos.push(...repos);
+      if (repos.length < 50) break;
+    }
+    if (allRepos.length > 0) return allRepos;
+  }
+  return [];
 }
 
 async function getAllReposWithMeta() {
@@ -301,15 +316,9 @@ async function getAllReposWithMeta() {
   if (_repoCache && (now - _repoCacheTime) < REPO_CACHE_TTL) return _repoCache;
 
   const owners = await discoverAllOwners();
-  const fetchers = owners.map(owner => {
-    return giteaFetch(`/orgs/${owner}/repos?limit=50`)
-      .then(r => {
-        const repos = Array.isArray(r.body) ? r.body : [];
-        if (repos.length > 0) return repos;
-        return giteaFetch(`/users/${owner}/repos?limit=50`)
-          .then(r2 => (Array.isArray(r2.body) ? r2.body : []));
-      })
-      .then(repos => repos.map(repo => ({
+  const fetchers = owners.map(owner =>
+    fetchAllReposForOwner(owner).then(repos =>
+      repos.map(repo => ({
         owner: repo.owner?.login || owner,
         name: repo.name,
         fullName: repo.full_name || `${owner}/${repo.name}`,
@@ -318,8 +327,9 @@ async function getAllReposWithMeta() {
         updatedAt: repo.updated_at || '',
         empty: repo.empty || false,
         archived: repo.archived || false,
-      })));
-  });
+      }))
+    )
+  );
   const results = await Promise.allSettled(fetchers);
   _repoCache = results
     .filter(r => r.status === 'fulfilled')
@@ -341,10 +351,61 @@ async function getOpenPRs(repos) {
         .then(r => (r.body || []).map(pr => ({ ...pr, _repo: `${repo.owner}/${repo.name}` })))
     )
   );
-  return results
+  const prs = results
     .filter(r => r.status === 'fulfilled')
     .flatMap(r => r.value || [])
     .sort((a, b) => new Date(b.created_at || b.created) - new Date(a.created_at || a.created));
+
+  // Enrich with review conversation counts (resolved/unresolved)
+  await Promise.allSettled(prs.map(async (pr) => {
+    const [owner, repo] = pr._repo.split('/');
+    const reviewsRes = await giteaFetch(`/repos/${owner}/${repo}/pulls/${pr.number}/reviews`);
+    const reviews = Array.isArray(reviewsRes.body) ? reviewsRes.body : [];
+    let resolved = 0, unresolved = 0;
+    const commentFetches = reviews
+      .filter(r => r.comments_count > 0)
+      .map(r => giteaFetch(`/repos/${owner}/${repo}/pulls/${pr.number}/reviews/${r.id}/comments`)
+        .then(res => {
+          const comments = Array.isArray(res.body) ? res.body : [];
+          comments.forEach(c => { if (c.resolver) resolved++; else unresolved++; });
+        })
+      );
+    await Promise.allSettled(commentFetches);
+    pr._resolved = resolved;
+    pr._unresolved = unresolved;
+  }));
+
+  return prs;
+}
+
+async function getMergedPRs(repos) {
+  const results = await Promise.allSettled(
+    repos.map(repo =>
+      giteaFetch(`/repos/${repo.owner}/${repo.name}/pulls?state=closed&sort=newest&limit=50&type=pulls`)
+        .then(r => (r.body || [])
+          .filter(pr => pr.merged)
+          .map(pr => ({
+            _repo: `${repo.owner}/${repo.name}`,
+            number: pr.number,
+            title: pr.title || '',
+            branch: pr.head?.label || pr.head?.ref || '',
+            base: pr.base?.ref || 'main',
+            author: pr.user?.login || '',
+            mergedBy: pr.merged_by?.login || pr.user?.login || '',
+            mergedAt: pr.merged_at || '',
+            createdAt: pr.created_at || '',
+            sha: pr.head?.sha ? pr.head.sha.slice(0, 7) : '',
+            htmlUrl: pr.html_url || '',
+            body: (pr.body || '').slice(0, 200),
+            labels: (pr.labels || []).map(l => l.name),
+          }))
+        )
+    )
+  );
+  return results
+    .filter(r => r.status === 'fulfilled')
+    .flatMap(r => r.value || [])
+    .sort((a, b) => new Date(b.mergedAt || 0) - new Date(a.mergedAt || 0));
 }
 
 async function getActionRuns(repos) {
@@ -555,11 +616,12 @@ async function buildPayload(uid) {
     repos = repos.filter(r => enabledSet.has(`${r.owner}/${r.name}`));
   }
   const allReposMeta = await getAllReposWithMeta();
-  const [prs, allRuns, runners, sonarGates] = await Promise.all([
+  const [prs, allRuns, runners, sonarGates, mergedPRs] = await Promise.all([
     getOpenPRs(repos),
     getActionRuns(repos),
     getRunners(),
     getSonarQualityGates(allReposMeta),
+    getMergedPRs(repos),
   ]);
 
   const running = allRuns
@@ -657,6 +719,7 @@ async function buildPayload(uid) {
     branchHealth,
     recentlyCompleted,
     runners,
+    mergedPRs,
     sonarGates,
     stats: {
       totalRuns, globalSuccessRate, pipelineCount: pipelines.length,
@@ -858,6 +921,7 @@ const HTML = `<!DOCTYPE html>
     padding: 8px 16px; text-align: left; font-size: 10px; font-weight: 700;
     letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
     border-bottom: 1px solid var(--border);
+    position: sticky; top: 44px; background: var(--bg2); z-index: 10;
   }
   td {
     padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,0.03);
@@ -1324,21 +1388,54 @@ const HTML = `<!DOCTYPE html>
   .header-nav .nav-badge.red { background: var(--red-glow); color: var(--red); }
 
   /* ── Page-specific visibility ───────────────── */
+  .tabs-bar, .filter-bar { display: none !important; }
+  body.page-pipelines .tabs-bar, body.page-pipelines .filter-bar { display: flex !important; }
   body.page-failures .top-section,
   body.page-failures .stats-bar,
   body.page-failures .timeline-wrap,
-  body.page-failures .tabs-bar,
-  body.page-failures .filter-bar,
   body.page-pipelines .top-section,
   body.page-pipelines .stats-bar,
   body.page-pipelines .timeline-wrap,
-  body.page-pipelines .tabs-bar,
-  body.page-pipelines .filter-bar { display: none !important; }
+  body.page-merges .top-section,
+  body.page-merges .stats-bar,
+  body.page-merges .timeline-wrap { display: none !important; }
+  body.page-failures th, body.page-merges th { top: 88px; }
+  body.page-pipelines th { top: 44px; }
+
+  /* ── Merge Filters ──────────────────────────── */
+  .merge-filters {
+    display: flex; align-items: center; gap: 8px; padding: 12px 16px;
+    border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    position: sticky; top: 44px; background: var(--bg2); z-index: 11;
+  }
+  .merge-filter-input {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-family: var(--mono); font-size: 11px;
+    padding: 6px 12px; width: 200px; outline: none;
+  }
+  .merge-filter-input:focus { border-color: rgba(88,166,255,0.4); }
+  .merge-filter-input::placeholder { color: var(--dim2); }
+  .merge-date-input {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-family: var(--mono); font-size: 10px;
+    padding: 5px 8px; outline: none; color-scheme: dark;
+  }
+  .merge-date-input:focus { border-color: rgba(88,166,255,0.4); }
+  .merge-date-label { font-size: 9px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .merge-count { font-size: 10px; color: var(--dim); margin-left: auto; }
+  .merge-repo-filter {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-family: var(--mono); font-size: 10px;
+    padding: 5px 8px; outline: none; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23666'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 8px center; padding-right: 22px;
+  }
 
   /* ── Failures Filter ────────────────────────── */
   .fail-filters {
     display: flex; align-items: center; gap: 8px; padding: 12px 16px;
     border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    position: sticky; top: 44px; background: var(--bg2); z-index: 11;
   }
   .fail-filter-input {
     background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
@@ -1517,6 +1614,7 @@ const HTML = `<!DOCTYPE html>
     <a href="#" data-page="dashboard" class="nav-active">Dashboard</a>
     <a href="#failures" data-page="failures">Failures <span class="nav-badge" id="nav-fail-badge">0</span></a>
     <a href="#pipelines" data-page="pipelines">Pipelines <span class="nav-badge" id="nav-pipe-badge">0</span></a>
+    <a href="#merges" data-page="merges">Merges <span class="nav-badge" id="nav-merge-badge">0</span></a>
   </nav>
   <div class="header-right">
     <span class="meta-info">
@@ -1820,6 +1918,16 @@ document.addEventListener('click', (e) => {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
+  // Merge sort
+  var mergeSort = e.target.closest('[data-merge-sort]');
+  if (mergeSort) {
+    var col = mergeSort.dataset.mergeSort;
+    if (mergeSortCol === col) mergeSortDir = mergeSortDir === 'asc' ? 'desc' : 'asc';
+    else { mergeSortCol = col; mergeSortDir = col === 'merged' || col === 'pr' ? 'desc' : 'asc'; }
+    if (lastData) renderAll(lastData); return;
+  }
+  // Merge load more
+  if (e.target.id === 'merge-load-more') { mergeVisibleCount += 30; if (lastData) renderAll(lastData); return; }
   // Failure sort
   var failSort = e.target.closest('[data-fail-sort]');
   if (failSort) {
@@ -1849,6 +1957,7 @@ document.addEventListener('click', (e) => {
     e.preventDefault();
     activePage = navLink.dataset.page;
     if (activePage === 'failures') failVisibleCount = 20;
+    if (activePage === 'merges') mergeVisibleCount = 30;
     window.location.hash = activePage === 'dashboard' ? '' : activePage;
     if (lastData) renderAll(lastData);
     window.scrollTo(0, 0);
@@ -1883,17 +1992,32 @@ document.addEventListener('click', (e) => {
 function renderPRs(prs) {
   if (!prs.length) return '<div class="empty">No open pull requests</div>';
   return '<table>' +
-    '<thead><tr><th>Repo</th><th>Title</th><th>Branch</th><th>Author</th><th>Age</th></tr></thead>' +
-    '<tbody>' + prs.map(pr =>
-      '<tr>' +
+    '<thead><tr><th>Repo</th><th>PR</th><th>Title</th><th>Branch</th><th>Author</th><th>Comments</th><th>Conversations</th><th>Age</th></tr></thead>' +
+    '<tbody>' + prs.map(function(pr) {
+      var unres = pr._unresolved || 0;
+      var res = pr._resolved || 0;
+      var convHtml = '';
+      if (unres + res > 0) {
+        convHtml = '<span style="font-size:10px">';
+        if (unres > 0) convHtml += '<span style="color:var(--red);font-weight:600" title="' + unres + ' unresolved">' + unres + ' open</span>';
+        if (unres > 0 && res > 0) convHtml += '<span style="color:var(--dim2);margin:0 3px">/</span>';
+        if (res > 0) convHtml += '<span style="color:var(--green);font-weight:600" title="' + res + ' resolved">' + res + ' done</span>';
+        convHtml += '</span>';
+      } else {
+        convHtml = '<span style="color:var(--dim2)">-</span>';
+      }
+      return '<tr>' +
         '<td class="repo"><a href="' + giteaLink(pr._repo) + '" target="_blank">' + esc(pr._repo.split('/')[1]) + '</a></td>' +
-        '<td class="pr-title"><a href="' + (pr.html_url || pr.url || '#') + '" target="_blank">#' + pr.number + ' ' + esc(pr.title) + '</a></td>' +
+        '<td><a href="' + (pr.html_url || pr.url || '#') + '" target="_blank" style="color:var(--accent);text-decoration:none;font-weight:500">#' + pr.number + '</a></td>' +
+        '<td class="pr-title"><a href="' + (pr.html_url || pr.url || '#') + '" target="_blank">' + esc(pr.title) + '</a></td>' +
         '<td><span class="branch">' + esc(pr.head?.ref || '?') + '</span>' +
           (extractJiraKeys(pr.head?.ref).length ? ' <a class="jira-link" href="' + JIRA_BASE + extractJiraKeys(pr.head?.ref)[0] + '" target="_blank">' + extractJiraKeys(pr.head?.ref)[0] + '</a>' : '') + '</td>' +
         '<td class="author">' + esc(pr.user?.login || '?') + '</td>' +
+        '<td style="text-align:center">' + ((pr.comments || 0) > 0 ? '<span style="color:var(--accent);font-weight:600;font-size:11px">' + pr.comments + '</span>' : '<span style="color:var(--dim2)">-</span>') + '</td>' +
+        '<td style="text-align:center">' + convHtml + '</td>' +
         '<td class="age">' + ago(pr.created_at || pr.created) + '</td>' +
-      '</tr>'
-    ).join('') + '</tbody></table>';
+      '</tr>';
+    }).join('') + '</tbody></table>';
 }
 
 // ── Running Section ────────────────────────────
@@ -2152,6 +2276,115 @@ function renderBranchHealth(branchHealth) {
   return html;
 }
 
+// ── Merges Page ───────────────────────────────
+var mergeFilterText = '';
+var mergeRepoFilter = '';
+var mergeDateFrom = '';
+var mergeDateTo = '';
+var mergeVisibleCount = 30;
+var mergeSortCol = 'merged';
+var mergeSortDir = 'desc';
+
+function mergeSortKey(m, col) {
+  switch (col) {
+    case 'repo': return (m._repo || '').toLowerCase();
+    case 'pr': return m.number || 0;
+    case 'title': return (m.title || '').toLowerCase();
+    case 'branch': return (m.branch || '').toLowerCase();
+    case 'author': return (m.author || '').toLowerCase();
+    case 'merged': return new Date(m.mergedAt || 0).getTime();
+    default: return 0;
+  }
+}
+
+function filterMerges(merges) {
+  var filtered = merges.slice();
+  if (mergeFilterText) {
+    var q = mergeFilterText.toLowerCase();
+    filtered = filtered.filter(function(m) {
+      return (m._repo || '').toLowerCase().includes(q) ||
+        (m.title || '').toLowerCase().includes(q) ||
+        (m.branch || '').toLowerCase().includes(q) ||
+        (m.author || '').toLowerCase().includes(q) ||
+        (m.body || '').toLowerCase().includes(q) ||
+        ('#' + m.number).includes(q);
+    });
+  }
+  if (mergeRepoFilter) {
+    filtered = filtered.filter(function(m) { return m._repo === mergeRepoFilter; });
+  }
+  if (mergeDateFrom) {
+    var from = new Date(mergeDateFrom).getTime();
+    filtered = filtered.filter(function(m) { return new Date(m.mergedAt).getTime() >= from; });
+  }
+  if (mergeDateTo) {
+    var to = new Date(mergeDateTo + 'T23:59:59').getTime();
+    filtered = filtered.filter(function(m) { return new Date(m.mergedAt).getTime() <= to; });
+  }
+  filtered.sort(function(a, b) {
+    var av = mergeSortKey(a, mergeSortCol);
+    var bv = mergeSortKey(b, mergeSortCol);
+    var cmp = typeof av === 'string' ? av.localeCompare(bv) : av - bv;
+    return mergeSortDir === 'asc' ? cmp : -cmp;
+  });
+  return filtered;
+}
+
+function renderMergeRow(m) {
+  var repoShort = m._repo.split('/')[1] || m._repo;
+  var mergedDate = m.mergedAt ? new Date(m.mergedAt) : null;
+  var dateStr = mergedDate ? mergedDate.toLocaleDateString('en-US', { month:'short', day:'numeric' }) + ' ' + mergedDate.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit' }) : '-';
+  return '<tr>' +
+    '<td class="repo"><a href="' + giteaLink(m._repo) + '" target="_blank">' + esc(repoShort) + '</a></td>' +
+    '<td><a href="' + (m.htmlUrl || '#') + '" target="_blank" style="color:var(--accent);text-decoration:none;font-weight:500">#' + m.number + '</a></td>' +
+    '<td style="max-width:350px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(m.title) + '">' + jiraLink(m.title) + '</td>' +
+    '<td><span class="branch">' + esc(m.branch) + '</span></td>' +
+    '<td>' + (extractJiraKeys(m.branch).length || extractJiraKeys(m.title).length ? '<a class="jira-link" href="' + JIRA_BASE + (extractJiraKeys(m.branch)[0] || extractJiraKeys(m.title)[0]) + '" target="_blank">' + (extractJiraKeys(m.branch)[0] || extractJiraKeys(m.title)[0]) + '</a>' : '') + '</td>' +
+    '<td class="author">' + esc(m.author) + '</td>' +
+    '<td style="white-space:nowrap;font-size:11px">' + dateStr + '</td>' +
+    '<td class="sha" style="font-size:10px">' + (m.sha || '-') + '</td>' +
+  '</tr>';
+}
+
+function renderMergesPage(mergedPRs) {
+  if (!mergedPRs) return '<div class="empty">No merge data</div>';
+  var filtered = filterMerges(mergedPRs);
+  var visible = filtered.slice(0, mergeVisibleCount);
+  var hasMore = filtered.length > mergeVisibleCount;
+
+  // Unique repos for dropdown
+  var repos = {};
+  mergedPRs.forEach(function(m) { repos[m._repo] = true; });
+  var repoOptions = Object.keys(repos).sort().map(function(r) {
+    return '<option value="' + esc(r) + '"' + (mergeRepoFilter === r ? ' selected' : '') + '>' + esc(r.split('/')[1]) + '</option>';
+  }).join('');
+
+  function sortHdr(label, col) {
+    var cls = 'sortable' + (mergeSortCol === col ? ' sort-' + mergeSortDir : '');
+    return '<th class="' + cls + '" data-merge-sort="' + col + '">' + label + '</th>';
+  }
+
+  var html = '<div class="merge-filters">' +
+    '<input type="text" class="merge-filter-input" id="merge-filter-input" placeholder="Search merges..." value="' + esc(mergeFilterText) + '" />' +
+    '<select class="merge-repo-filter" id="merge-repo-filter"><option value="">All repos</option>' + repoOptions + '</select>' +
+    '<span class="merge-date-label">From</span><input type="date" class="merge-date-input" id="merge-date-from" value="' + mergeDateFrom + '" />' +
+    '<span class="merge-date-label">To</span><input type="date" class="merge-date-input" id="merge-date-to" value="' + mergeDateTo + '" />' +
+    '<span class="merge-count">' + visible.length + ' of ' + filtered.length + ' merges' + (filtered.length !== mergedPRs.length ? ' (' + mergedPRs.length + ' total)' : '') + '</span>' +
+  '</div>';
+
+  if (!filtered.length) return html + '<div class="empty">No merges match filters</div>';
+
+  html += '<table>' +
+    '<thead><tr>' + sortHdr('Repo', 'repo') + sortHdr('PR', 'pr') + sortHdr('Title', 'title') + sortHdr('Branch', 'branch') + '<th>Jira</th>' + sortHdr('Author', 'author') + sortHdr('Merged', 'merged') + '<th>SHA</th></tr></thead>' +
+    '<tbody>' + visible.map(renderMergeRow).join('') + '</tbody></table>';
+
+  if (hasMore) {
+    html += '<div style="text-align:center;padding:16px"><button class="rerun-btn" id="merge-load-more" style="padding:6px 24px;font-size:11px">Load more (' + (filtered.length - mergeVisibleCount) + ' remaining)</button></div>';
+  }
+
+  return html;
+}
+
 // ── Runner Health ─────────────────────────────
 function renderRunners(runners) {
   if (!runners || !runners.length) return '<div class="empty">No runners found</div>';
@@ -2265,13 +2498,15 @@ function renderAll(data) {
   var pipeBadge = document.getElementById('nav-pipe-badge');
   if (failBadge) { failBadge.textContent = unacked > 0 ? unacked : data.recentFailures.length; failBadge.className = 'nav-badge' + (unacked > 0 ? ' red' : ''); }
   if (pipeBadge) { pipeBadge.textContent = filtered.pipelines.length; }
+  var mergeBadge = document.getElementById('nav-merge-badge');
+  if (mergeBadge) { mergeBadge.textContent = (data.mergedPRs || []).length; }
   // Update active nav
   document.querySelectorAll('#header-nav a').forEach(function(a) {
     a.className = a.dataset.page === activePage ? 'nav-active' : '';
   });
 
   // Set body class for page-specific CSS
-  document.body.classList.remove('page-failures', 'page-pipelines');
+  document.body.classList.remove('page-failures', 'page-pipelines', 'page-merges');
   if (activePage !== 'dashboard') document.body.classList.add('page-' + activePage);
 
   if (activePage === 'dashboard') {
@@ -2310,6 +2545,13 @@ function renderAll(data) {
     html += '<section id="sec-failures">' +
       '<div class="section-header"><h2>Failures</h2><span class="badge red">' + data.recentFailures.length + '</span></div>' +
       '<div class="section-body">' + renderFailuresExpanded(data.recentFailures) + '</div>' +
+    '</section>';
+  }
+
+  if (activePage === 'merges') {
+    html += '<section id="sec-merges">' +
+      '<div class="section-header"><h2>Merges</h2><span class="badge">' + (data.mergedPRs || []).length + '</span></div>' +
+      '<div class="section-body">' + renderMergesPage(data.mergedPRs || []) + '</div>' +
     '</section>';
   }
 
@@ -2411,6 +2653,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '1') { activePage = 'dashboard'; window.location.hash = ''; if (lastData) renderAll(lastData); }
   if (e.key === '2') { activePage = 'failures'; window.location.hash = 'failures'; if (lastData) renderAll(lastData); }
   if (e.key === '3') { activePage = 'pipelines'; window.location.hash = 'pipelines'; if (lastData) renderAll(lastData); }
+  if (e.key === '4') { activePage = 'merges'; window.location.hash = 'merges'; if (lastData) renderAll(lastData); }
   if (e.key === '/') { e.preventDefault(); document.getElementById('filter-input').focus(); }
   if (e.key === 'Escape') {
     // Close log overlay first if open
@@ -2429,26 +2672,42 @@ document.getElementById('filter-input').addEventListener('input', e => {
   if (lastData) renderAll(lastData);
 });
 
+// Merge filter inputs (delegated)
+document.getElementById('main').addEventListener('change', function(e) {
+  if (e.target.id === 'merge-repo-filter') { mergeRepoFilter = e.target.value; mergeVisibleCount = 30; if (lastData) renderAll(lastData); }
+  if (e.target.id === 'merge-date-from') { mergeDateFrom = e.target.value; mergeVisibleCount = 30; if (lastData) renderAll(lastData); }
+  if (e.target.id === 'merge-date-to') { mergeDateTo = e.target.value; mergeVisibleCount = 30; if (lastData) renderAll(lastData); }
+});
+
 // Failure filter search (delegated since dynamically rendered)
 document.getElementById('main').addEventListener('input', function(e) {
   if (e.target.id === 'fail-filter-input') {
     failFilterText = e.target.value;
     failVisibleCount = 20;
     if (lastData) renderAll(lastData);
-    // Refocus input after re-render
     var inp = document.getElementById('fail-filter-input');
     if (inp) { inp.focus(); inp.selectionStart = inp.selectionEnd = inp.value.length; }
   }
+  if (e.target.id === 'merge-filter-input') {
+    mergeFilterText = e.target.value;
+    mergeVisibleCount = 30;
+    if (lastData) renderAll(lastData);
+    var inp2 = document.getElementById('merge-filter-input');
+    if (inp2) { inp2.focus(); inp2.selectionStart = inp2.selectionEnd = inp2.value.length; }
+  }
 });
 
-// Infinite scroll for failures page
+// Infinite scroll for failures and merges pages
 window.addEventListener('scroll', function() {
-  if (activePage !== 'failures' || !lastData) return;
-  var filtered = filterFailures(lastData.recentFailures);
-  if (failVisibleCount >= filtered.length) return;
-  if ((window.innerHeight + window.scrollY) >= (document.body.offsetHeight - 200)) {
-    failVisibleCount += 20;
-    renderAll(lastData);
+  if (!lastData) return;
+  if ((window.innerHeight + window.scrollY) < (document.body.offsetHeight - 200)) return;
+  if (activePage === 'failures') {
+    var filtered = filterFailures(lastData.recentFailures);
+    if (failVisibleCount < filtered.length) { failVisibleCount += 20; renderAll(lastData); }
+  }
+  if (activePage === 'merges') {
+    var filtered = filterMerges(lastData.mergedPRs || []);
+    if (mergeVisibleCount < filtered.length) { mergeVisibleCount += 30; renderAll(lastData); }
   }
 });
 
@@ -2789,7 +3048,7 @@ setInterval(updateAmbient, 5 * 60 * 1000);
 // Hash routing
 function readHash() {
   var h = (window.location.hash || '').replace('#', '');
-  if (h === 'failures' || h === 'pipelines') activePage = h;
+  if (h === 'failures' || h === 'pipelines' || h === 'merges') activePage = h;
   else activePage = 'dashboard';
 }
 readHash();
@@ -2923,6 +3182,7 @@ const CONFIG_HTML = `<!DOCTYPE html>
     <div class="card-header">
       <span>Organizations &amp; Repos</span>
       <span class="summary" id="config-summary"></span>
+      <button class="btn btn-dim" id="refresh-repos-btn" style="margin-left:auto">&#x21BB; Refresh Repos</button>
     </div>
     <div class="card-body" id="repos-body">
       <div class="no-profile-msg">Enter a username above to configure repos</div>
@@ -3138,6 +3398,15 @@ document.getElementById('save-btn').addEventListener('click', async function() {
   setTimeout(function() { msg.textContent = ''; }, 3000);
 });
 
+document.getElementById('refresh-repos-btn').addEventListener('click', async function() {
+  this.disabled = true;
+  this.textContent = 'Refreshing...';
+  await fetch('/api/cache/flush', { method: 'POST' });
+  await loadConfig();
+  this.textContent = '\u21BB Refresh Repos';
+  this.disabled = false;
+});
+
 loadConfig();
 </script>
 </body>
@@ -3345,6 +3614,18 @@ const server = http.createServer(async (req, res) => {
     if (!uid) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Login required' })); return; }
     const tabId = parseInt(parsedUrl.pathname.replace('/api/tabs/', ''));
     deleteTab(uid, tabId);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  // API: flush repo cache
+  if (parsedUrl.pathname === '/api/cache/flush' && req.method === 'POST') {
+    _repoCache = null;
+    _repoCacheTime = 0;
+    _sonarCache = {};
+    _sonarCacheTime = 0;
+    console.log('[cache] Flushed by user');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
     return;
