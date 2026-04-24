@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 450" font-family="'JetBrains Mono','Fira Code',monospace">
+  <defs>
+    <linearGradient id="hdr2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#161b22"/><stop offset="100%" stop-color="#0d1117"/></linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="450" fill="#06080a"/>
+
+  <!-- Header -->
+  <rect width="1200" height="44" fill="url(#hdr2)" stroke="#1c2129" stroke-width="1"/>
+  <text x="20" y="28" font-size="16" font-weight="800" fill="#58a6ff">GITEA CI</text>
+  <circle cx="115" cy="22" r="4" fill="#f85149"/><text x="124" y="26" font-size="9" fill="#f85149" font-weight="600">failures detected</text>
+  <text x="520" y="27" font-size="11" fill="#8b949e">Dashboard</text>
+  <text x="600" y="27" font-size="11" fill="#58a6ff" font-weight="600">Failures</text><rect x="655" y="17" rx="8" width="26" height="14" fill="rgba(248,81,73,0.12)"/><text x="660" y="27" font-size="9" fill="#f85149" font-weight="700">12</text>
+  <text x="700" y="27" font-size="11" fill="#8b949e">Pipelines</text>
+
+  <!-- Failures Section Header -->
+  <rect x="20" y="56" width="1160" height="30" rx="10" fill="#161b22" stroke="rgba(255,255,255,0.06)"/>
+  <text x="36" y="75" font-size="10" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="1">FAILURES</text>
+  <rect x="103" y="65" rx="8" width="22" height="14" fill="rgba(248,81,73,0.12)"/><text x="108" y="75" font-size="9" fill="#f85149" font-weight="700">12</text>
+
+  <!-- Filter bar -->
+  <rect x="20" y="86" width="1160" height="36" fill="#0d1117" stroke="rgba(255,255,255,0.06)"/>
+  <rect x="32" y="94" rx="6" width="160" height="22" fill="#161b22" stroke="rgba(255,255,255,0.06)"/>
+  <text x="44" y="108" font-size="10" fill="rgba(176,196,222,0.35)">Search failures...</text>
+  <rect x="204" y="95" rx="12" width="28" height="18" fill="rgba(88,166,255,0.15)" stroke="rgba(88,166,255,0.3)"/><text x="212" y="107" font-size="9" fill="#58a6ff" font-weight="600">All</text>
+  <rect x="240" y="95" rx="12" width="55" height="18" fill="#0d1117" stroke="rgba(255,255,255,0.06)"/><text x="248" y="107" font-size="9" fill="rgba(176,196,222,0.55)" font-weight="600">Unacked</text>
+  <rect x="303" y="95" rx="12" width="44" height="18" fill="#0d1117" stroke="rgba(255,255,255,0.06)"/><text x="311" y="107" font-size="9" fill="rgba(176,196,222,0.55)" font-weight="600">Acked</text>
+  <rect x="360" y="95" rx="4" width="72" height="18" fill="rgba(63,185,80,0.06)" stroke="rgba(63,185,80,0.15)"/><text x="368" y="107" font-size="8" fill="#3fb950" font-weight="700">ACK ALL (5)</text>
+  <text x="1070" y="108" font-size="9" fill="rgba(176,196,222,0.35)">12 of 12 failures</text>
+
+  <!-- Table header -->
+  <rect x="20" y="122" width="1160" height="24" fill="#0d1117"/>
+  <text x="36" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">REPO &#9660;</text>
+  <text x="160" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">WORKFLOW</text>
+  <text x="300" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">RUN</text>
+  <text x="380" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">COMMIT</text>
+  <text x="680" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">BRANCH</text>
+  <text x="810" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">ACTOR</text>
+  <text x="900" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">DURATION</text>
+  <text x="990" y="137" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700" letter-spacing="0.8">WHEN</text>
+
+  <!-- Row 1 -->
+  <rect x="20" y="146" width="1160" height="30" fill="#0d1117"/>
+  <text x="36" y="165" font-size="10" fill="#d0d8e8">auth-svc</text>
+  <text x="160" y="165" font-size="10" fill="#d0d8e8" font-weight="600">ci.yml</text>
+  <text x="300" y="165" font-size="10" fill="#d0d8e8">#41</text>
+  <text x="380" y="165" font-size="10" fill="#d0d8e8">Fix token refresh logic for expired sessions</text>
+  <rect x="680" y="156" rx="4" width="44" height="16" fill="rgba(188,140,255,0.08)" stroke="rgba(188,140,255,0.15)"/><text x="686" y="167" font-size="8" fill="#bc8cff">main</text>
+  <text x="810" y="165" font-size="10" fill="#d0d8e8">alice</text>
+  <text x="900" y="165" font-size="10" fill="#d0d8e8">3s</text>
+  <text x="990" y="165" font-size="10" fill="#d0d8e8">8m ago</text>
+  <rect x="1070" y="155" rx="4" width="42" height="18" fill="rgba(88,166,255,0.06)" stroke="rgba(88,166,255,0.15)"/><text x="1076" y="167" font-size="8" fill="#58a6ff" font-weight="700">RE-RUN</text>
+  <rect x="1120" y="155" rx="4" width="30" height="18" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.1)"/><text x="1127" y="167" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700">ACK</text>
+
+  <!-- Row 2 -->
+  <rect x="20" y="176" width="1160" height="30" fill="#0d1117"/>
+  <text x="36" y="195" font-size="10" fill="#d0d8e8">auth-svc</text>
+  <text x="160" y="195" font-size="10" fill="#d0d8e8" font-weight="600">ci.yml</text>
+  <text x="300" y="195" font-size="10" fill="#d0d8e8">#39</text>
+  <text x="380" y="195" font-size="10" fill="#d0d8e8">Add CORS headers for mobile client</text>
+  <rect x="680" y="186" rx="4" width="44" height="16" fill="rgba(188,140,255,0.08)" stroke="rgba(188,140,255,0.15)"/><text x="686" y="197" font-size="8" fill="#bc8cff">main</text>
+  <text x="810" y="195" font-size="10" fill="#d0d8e8">bob</text>
+  <text x="900" y="195" font-size="10" fill="#d0d8e8">2s</text>
+  <text x="990" y="195" font-size="10" fill="#d0d8e8">45m ago</text>
+  <rect x="1070" y="185" rx="4" width="42" height="18" fill="rgba(88,166,255,0.06)" stroke="rgba(88,166,255,0.15)"/><text x="1076" y="197" font-size="8" fill="#58a6ff" font-weight="700">RE-RUN</text>
+  <rect x="1120" y="185" rx="4" width="30" height="18" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.1)"/><text x="1127" y="197" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700">ACK</text>
+
+  <!-- Row 3 -->
+  <rect x="20" y="206" width="1160" height="30" fill="#0d1117"/>
+  <text x="36" y="225" font-size="10" fill="#d0d8e8">web-app</text>
+  <text x="160" y="225" font-size="10" fill="#d0d8e8" font-weight="600">ci.yml</text>
+  <text x="300" y="225" font-size="10" fill="#d0d8e8">#37</text>
+  <text x="380" y="225" font-size="10" fill="#d0d8e8">Upgrade React to v19, fix hydration errors</text>
+  <rect x="680" y="216" rx="4" width="44" height="16" fill="rgba(188,140,255,0.08)" stroke="rgba(188,140,255,0.15)"/><text x="686" y="227" font-size="8" fill="#bc8cff">main</text>
+  <text x="810" y="225" font-size="10" fill="#d0d8e8">carol</text>
+  <text x="900" y="225" font-size="10" fill="#d0d8e8">5s</text>
+  <text x="990" y="225" font-size="10" fill="#d0d8e8">2h ago</text>
+  <rect x="1070" y="215" rx="4" width="42" height="18" fill="rgba(88,166,255,0.06)" stroke="rgba(88,166,255,0.15)"/><text x="1076" y="227" font-size="8" fill="#58a6ff" font-weight="700">RE-RUN</text>
+  <rect x="1120" y="215" rx="4" width="30" height="18" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.1)"/><text x="1127" y="227" font-size="8" fill="rgba(176,196,222,0.55)" font-weight="700">ACK</text>
+
+  <!-- Row 4 (acked - dimmed) -->
+  <rect x="20" y="236" width="1160" height="30" fill="#0d1117"/>
+  <text x="36" y="255" font-size="10" fill="#d0d8e8" opacity="0.35">web-app</text>
+  <text x="160" y="255" font-size="10" fill="#d0d8e8" font-weight="600" opacity="0.35">ci.yml</text>
+  <text x="300" y="255" font-size="10" fill="#d0d8e8" opacity="0.35">#35</text>
+  <text x="380" y="255" font-size="10" fill="#d0d8e8" opacity="0.35">Fix CSS grid layout on Safari 17</text>
+  <rect x="680" y="246" rx="4" width="44" height="16" fill="rgba(188,140,255,0.08)" stroke="rgba(188,140,255,0.15)" opacity="0.35"/><text x="686" y="257" font-size="8" fill="#bc8cff" opacity="0.35">main</text>
+  <text x="810" y="255" font-size="10" fill="#d0d8e8" opacity="0.35">alice</text>
+  <text x="900" y="255" font-size="10" fill="#d0d8e8" opacity="0.35">1s</text>
+  <text x="990" y="255" font-size="10" fill="#d0d8e8" opacity="0.35">3h ago</text>
+  <rect x="1070" y="245" rx="4" width="42" height="18" fill="rgba(88,166,255,0.06)" stroke="rgba(88,166,255,0.15)" opacity="0.35"/><text x="1076" y="257" font-size="8" fill="#58a6ff" font-weight="700" opacity="0.35">RE-RUN</text>
+  <rect x="1120" y="245" rx="4" width="42" height="18" fill="rgba(63,185,80,0.08)" stroke="rgba(63,185,80,0.2)"/><text x="1126" y="257" font-size="8" fill="#3fb950" font-weight="700">ACKED</text>
+
+  <!-- Row 5 (acked - dimmed) -->
+  <rect x="20" y="266" width="1160" height="30" fill="#0d1117"/>
+  <text x="36" y="285" font-size="10" fill="#d0d8e8" opacity="0.35">api-server</text>
+  <text x="160" y="285" font-size="10" fill="#d0d8e8" font-weight="600" opacity="0.35">deploy</text>
+  <text x="300" y="285" font-size="10" fill="#d0d8e8" opacity="0.35">#33</text>
+  <text x="380" y="285" font-size="10" fill="#d0d8e8" opacity="0.35">Migration failed: column type mismatch</text>
+  <rect x="680" y="276" rx="4" width="44" height="16" fill="rgba(188,140,255,0.08)" stroke="rgba(188,140,255,0.15)" opacity="0.35"/><text x="686" y="287" font-size="8" fill="#bc8cff" opacity="0.35">main</text>
+  <text x="810" y="285" font-size="10" fill="#d0d8e8" opacity="0.35">bob</text>
+  <text x="900" y="285" font-size="10" fill="#d0d8e8" opacity="0.35">12s</text>
+  <text x="990" y="285" font-size="10" fill="#d0d8e8" opacity="0.35">5h ago</text>
+  <rect x="1070" y="275" rx="4" width="42" height="18" fill="rgba(88,166,255,0.06)" stroke="rgba(88,166,255,0.15)" opacity="0.35"/><text x="1076" y="287" font-size="8" fill="#58a6ff" font-weight="700" opacity="0.35">RE-RUN</text>
+  <rect x="1120" y="275" rx="4" width="42" height="18" fill="rgba(63,185,80,0.08)" stroke="rgba(63,185,80,0.2)"/><text x="1126" y="287" font-size="8" fill="#3fb950" font-weight="700">ACKED</text>
+
+  <!-- More rows indicator -->
+  <rect x="20" y="310" width="1160" height="30" fill="#0d1117"/>
+  <text x="540" y="330" font-size="10" fill="rgba(176,196,222,0.35)">&#8595; scroll for more &#8212; infinite scroll loads automatically</text>
+
+  <!-- Jira badge example annotation -->
+  <rect x="380" y="360" width="320" height="60" rx="8" fill="#161b22" stroke="rgba(240,136,62,0.2)"/>
+  <text x="396" y="380" font-size="10" fill="#d0d8e8">Commit messages with Jira keys like</text>
+  <rect x="396" y="388" rx="3" width="50" height="16" fill="rgba(240,136,62,0.08)" stroke="rgba(240,136,62,0.15)"/><text x="402" y="400" font-size="9" fill="#f0883e" font-weight="600">PROJ-42</text>
+  <text x="454" y="400" font-size="10" fill="#d0d8e8">auto-link to Jira</text>
+</svg>
